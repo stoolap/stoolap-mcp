@@ -34,7 +34,7 @@ SQL essentials:
 - Unknown or ambiguous column names and table qualifiers are errors; name an aliased table by its alias.
 - Every query may stop with "query cancelled" when it runs past the server's time limit: narrow it, or add an index.
 - DDL inside a transaction: CREATE TABLE, with or without AS SELECT, rolls back with it; the server refuses the other DDL there because ALTER, CREATE INDEX and CREATE VIEW would persist after ROLLBACK and DROP TABLE would lose rows. TRUNCATE cannot run in a transaction; use DELETE.
-- Results are JSON: an INTEGER of magnitude 2^53 or more comes back as a string holding its exact digits; pass such values as string parameters, and use CAST($1 AS INTEGER) when doing arithmetic on one (a TEXT parameter in arithmetic gives NULL). TIMESTAMP values come back to the millisecond; CAST(ts AS TEXT) gives all nine digits.
+- Results are JSON: an INTEGER of magnitude 2^53 or more comes back as a string holding its exact digits; pass such values as string parameters, and use CAST($1 AS INTEGER) when doing arithmetic on one (arithmetic does not convert a TEXT value). TIMESTAMP values come back to the millisecond; CAST(ts AS TEXT) gives all nine digits.
 
 Not supported: stored procedures, triggers, user-defined functions, GRANT/REVOKE, full-text search, materialized views, MERGE, UPDATE ... FROM, composite foreign keys, GROUPS window frames, EXCLUDE, JSON_SET and other JSON modifiers, a statement that is only VALUES (...).
 
@@ -43,7 +43,7 @@ Read stoolap://sql-reference or attach the "sql-assistant" prompt for the full r
 export const FUNCTION_SECTIONS: Record<string, string> = {
   aggregate: `## Aggregate Functions
 COUNT(*), COUNT(expr), COUNT(DISTINCT expr)
-SUM(expr) - INTEGER for INTEGER input (exact; "Integer overflow" error past the range), FLOAT otherwise; NULL for no rows; booleans count as 1/0
+SUM(expr) - INTEGER for INTEGER input (exact; "Integer overflow" error past the range), FLOAT for FLOAT input; NULL for no rows; count booleans with COUNT(*) FILTER (WHERE b) or SUM(CAST(b AS INTEGER))
 AVG(expr) - always FLOAT
 MIN(expr) / MAX(expr) - any type; NaN sorts above every number
 FIRST(expr) / LAST(expr) - first / last value in the group (order-dependent)
@@ -98,7 +98,7 @@ DATEDIFF(end, start) / DATE_DIFF - whole days, end minus start
 TO_CHAR(ts, format) - YYYY, YY, MM, MON, MONTH, DD, DY, DAY, HH24, HH, HH12, MI, SS
 
 INTERVAL: ts + INTERVAL '7 days', n * INTERVAL '1 hour', -INTERVAL '1 day'. Month and year steps follow the calendar (Jan 31 + 1 month = Feb 28). One unit per literal: '1 month 1 day' is an error.
-Literals: TIMESTAMP '2026-01-01 12:00:00', DATE '2026-01-01', TIME '12:00:00'. Timestamps are UTC, stored to the nanosecond between 1677-09-21 and 2262-04-11; results show milliseconds, CAST(ts AS TEXT) shows all digits.`,
+Literals: TIMESTAMP '2026-01-01 12:00:00', DATE '2026-01-01', TIME '12:00:00'. Timestamps are UTC, stored to the nanosecond from 1680-01-01 to 2254-01-01; results show milliseconds, CAST(ts AS TEXT) shows all digits.`,
 
   json: `## JSON Functions
 JSON_EXTRACT(json, '$.path') - dot paths with [n] indexes
@@ -142,7 +142,7 @@ GENERATE_SERIES(start, stop [, step]) in FROM, up to 10,000,000 rows (more is an
 export const SQL_REFERENCE = `## Stoolap SQL Reference (engine 0.5.x)
 
 ### Types
-INTEGER (64-bit), FLOAT (64-bit), TEXT (UTF-8), BOOLEAN, TIMESTAMP (UTC, ns), JSON, VECTOR(N) (f32).
+INTEGER (64-bit), FLOAT (64-bit), TEXT (UTF-8), BOOLEAN, TIMESTAMP (UTC, ns from 1680 to 2254), JSON, VECTOR(N) (f32).
 No BLOB, ARRAY, ENUM, DATE-only or INTERVAL column types. A single-column PRIMARY KEY must be INTEGER.
 
 ### Statements
