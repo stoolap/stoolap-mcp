@@ -34,7 +34,7 @@ SQL essentials:
 - Unknown or ambiguous column names and table qualifiers are errors; name an aliased table by its alias. Double quotes always name a column ("x" with no such column is an error); strings take single quotes. A FROM may not name one table or alias twice: alias the second use of a table (FROM t JOIN t b ON ...).
 - Every query may stop with "query cancelled" when it runs past the server's time limit: narrow it, or add an index.
 - DDL inside a transaction: CREATE TABLE, with or without AS SELECT, rolls back with it; the server refuses the other DDL there because ALTER, CREATE INDEX and CREATE VIEW would persist after ROLLBACK and DROP TABLE would lose rows. TRUNCATE cannot run in a transaction; use DELETE.
-- Results are JSON: an INTEGER of magnitude 2^53 or more comes back as a string holding its exact digits; pass such values as string parameters, and use CAST($1 AS INTEGER) when doing arithmetic on one (a TEXT parameter in arithmetic is an error). TIMESTAMP values come back to the millisecond; CAST(ts AS TEXT) gives all nine digits.
+- Results are JSON: an INTEGER of magnitude 2^53 or more comes back as a string holding its exact digits; pass such values as string parameters, and use CAST($1 AS INTEGER) when doing arithmetic on one (a TEXT parameter in arithmetic is an error). TIMESTAMP values come back to the millisecond, except a time outside 1677-09-21 to 2262-04-11, which comes back as RFC 3339 text with all its digits; CAST(ts AS TEXT) gives all digits.
 
 Not supported: stored procedures, triggers, user-defined functions, GRANT/REVOKE, full-text search, materialized views, MERGE, UPDATE ... FROM, composite foreign keys, GROUPS window frames, EXCLUDE, a statement that is only VALUES (...).
 
