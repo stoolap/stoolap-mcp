@@ -173,12 +173,16 @@ test("routing guards", async () => {
     ["execute", "VALUES (1)", /execute runs/],
     ["query", "WITH c AS (SELECT 99 AS id, 'x' AS n)\u0085INSERT INTO users (id, name) SELECT id, n FROM c", /read-only statements/],
     ["query", "EXPLAIN ANALYZE\u0085DELETE FROM users", /read-only statements/],
+    ["query", "WITH show AS (SELECT 1) DELETE FROM users", /read-only statements/],
   ];
   for (const [tool, sql, re] of refused) {
     const r = await call(client, tool, { sql });
     assert.ok(!r.ok, sql);
     assert.match(r.text, re, sql);
   }
+  const r = await call(client, "explain", { sql: "WITH show AS (SELECT 1) DELETE FROM users", analyze: true });
+  assert.ok(!r.ok);
+  assert.match(r.text, /refused for anything but reads/);
   assert.deepEqual(await rows(client, "SELECT 'a;b' AS s"), [["a;b"]]);
   assert.deepEqual(await rows(client, "SELECT COUNT(*) FROM users"), [[4]]);
 });

@@ -40,6 +40,18 @@ test("statements are classified by their effect", () => {
   for (const [sql, k] of Object.entries(cases)) assert.equal(kind(sql), k, sql);
 });
 
+test("a CTE named like a verb is not taken for the main statement", () => {
+  for (const name of ["show", "select", "desc", "describe", "values", "ſelect", "\"select\""]) {
+    assert.equal(kind(`WITH ${name} AS (SELECT 1) DELETE FROM t`), "write", name);
+    assert.equal(kind(`WITH ${name} AS (SELECT 1) SELECT * FROM ${name}`), "read", name);
+    assert.equal(kind(`EXPLAIN ANALYZE WITH ${name} AS (SELECT 1) DELETE FROM t`), "write", name);
+  }
+  assert.equal(kind("WITH x AS (SELECT 1), values AS (SELECT 2) DELETE FROM t"), "write");
+  assert.equal(kind("WITH x (select) AS (SELECT 1) DELETE FROM t"), "write");
+  assert.equal(kind("WITH x AS (SELECT 1) VALUES (1)"), "other");
+  assert.equal(kind("ſelect 1"), "other");
+});
+
 test("Unicode whitespace separates words, as in the engine lexer", () => {
   assert.equal(kind("WITH c AS (SELECT 1)\u0085INSERT INTO t SELECT * FROM c"), "write");
   assert.equal(kind("EXPLAIN ANALYZE\u0085DELETE FROM t"), "write");
