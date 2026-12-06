@@ -2,6 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { isCreateTable, parse } from "../build/sql.js";
 import { parseArgs } from "../build/cli.js";
+import { allowed, resolveRoots, target } from "../build/roots.js";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 const kind = (sql) => {
   const st = parse(sql);
@@ -99,11 +103,60 @@ test("CREATE TABLE, with or without AS SELECT, is told from other DDL", () => {
 });
 
 test("parseArgs", () => {
-  assert.deepEqual(parseArgs([], "v"), { kind: "run", options: { path: ":memory:", readOnly: false, maxRows: 1000 } });
-  const r = parseArgs(["--path", "./db", "--read-only", "--max-rows", "0", "--query-timeout", "500"], "v");
-  assert.deepEqual(r, { kind: "run", options: { path: "./db", readOnly: true, maxRows: 0, queryTimeoutMs: 500 } });
+  assert.deepEqual(parseArgs([], "v"), { kind: "run", options: { allowRoots: [], readOnly: false, maxRows: 1000 } });
+  const r = parseArgs(
+    ["--path", "./db", "--allow-root", "/a", "--allow-root", "/b", "--read-only", "--max-rows", "0", "--query-timeout", "500"],
+    "v",
+  );
+  assert.deepEqual(r, {
+    kind: "run",
+    options: { path: "./db", allowRoots: ["/a", "/b"], readOnly: true, maxRows: 0, queryTimeoutMs: 500 },
+  });
+  assert.equal(parseArgs(["--allow-root"], "v").code, 2);
   assert.equal(parseArgs(["--max-rows", "-1"], "v").code, 2);
   assert.equal(parseArgs(["--query-timeout"], "v").code, 2);
   assert.equal(parseArgs(["--bogus"], "v").code, 2);
   assert.deepEqual(parseArgs(["--version"], "1.2.3"), { kind: "exit", code: 0, out: "1.2.3" });
+});
+
+test("open_database roots: real paths, no escape by .. or symlink", () => {
+  const top = realpathSync(mkdtempSync(join(tmpdir(), "stoolap-roots-")));
+  try {
+    const root = join(top, "root");
+    mkdirSync(join(root, "a"), { recursive: true });
+    mkdirSync(join(top, "outside"));
+    symlinkSync(join(top, "outside"), join(root, "link"));
+    const roots = resolveRoots([root], undefined, "/", "/nonexistent-home");
+    assert.deepEqual(roots, [root]);
+    assert.ok(allowed(join(root, "a"), roots));
+    assert.ok(allowed(join(root, "new", "db"), roots));
+    assert.ok(allowed(`file://${join(root, "a")}?sync_mode=full`, roots));
+    assert.ok(allowed("memory://", roots));
+    assert.ok(allowed(":memory:", []));
+    assert.ok(!allowed(join(root, "..", "outside"), roots));
+    assert.ok(!allowed(join(root, "link", "db"), roots));
+    assert.ok(!allowed(`${root}x`, roots));
+    assert.ok(!allowed(join(top, "outside"), []));
+    // The engine reads the scheme in any letter case.
+    assert.ok(allowed(`FILE://${join(root, "a")}`, roots));
+    assert.ok(!allowed(`FILE://${join(top, "outside")}`, roots));
+    assert.ok(!allowed(`File://${join(top, "outside")}`, roots));
+    assert.ok(allowed("MEMORY://", []));
+    assert.ok(!allowed(`http://${join(root, "a")}`, roots));
+    assert.deepEqual(target("Memory://x"), { kind: "memory" });
+    assert.deepEqual(target("ftp://x"), { kind: "bad", scheme: "ftp" });
+    assert.deepEqual(target(`File://${root}?sync_mode=full`), { kind: "file", dir: root });
+
+    // --path counts as a root; without --allow-root and --path, the working
+    // directory does, unless it is the home directory or holds it.
+    assert.deepEqual(resolveRoots([], join(root, "a"), "/", "/h"), [join(root, "a")]);
+    assert.deepEqual(resolveRoots([], ":memory:", root, "/h"), []);
+    assert.deepEqual(resolveRoots([], undefined, root, "/nonexistent-home"), [root]);
+    assert.deepEqual(resolveRoots([], undefined, "/", "/nonexistent-home"), []);
+    assert.deepEqual(resolveRoots([], undefined, top, join(top, "root", "a")), []);
+    assert.deepEqual(resolveRoots([], undefined, join(root, "a"), join(root, "a")), []);
+    assert.throws(() => resolveRoots([join(top, "missing")], undefined, "/", "/h"));
+  } finally {
+    rmSync(top, { recursive: true, force: true });
+  }
 });

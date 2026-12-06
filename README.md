@@ -29,7 +29,7 @@ On macOS the Claude Desktop file is `~/Library/Application Support/Claude/claude
 }
 ```
 
-Leave out `--path` for an in-memory database that disappears when the server stops. Add `"--read-only"` to the arguments to let the assistant read but never write.
+Leave out `--path` to start with no database: the assistant opens one with `open_database`, under the working directory or the `--allow-root` directories, or opens `memory://` for one that disappears when it closes. Add `"--read-only"` to the arguments to let the assistant read but never write.
 
 The first `npx` run compiles the small native addon of `@stoolap/node`. A client with a short startup timeout may report a failed connection on that first run; retry once the install has finished, or install the package globally first (`npm install -g @stoolap/mcp`).
 
@@ -46,15 +46,23 @@ The server talks over stdio, so the container must run with `-i`.
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `--path <path>` | `:memory:` | Database path or DSN. Engine options go in the query string, e.g. `./mydata?sync_mode=full&checkpoint_interval=30`. |
+| `--path <path>` | none | Database path or DSN to open at start. Engine options go in the query string, e.g. `./mydata?sync_mode=full&checkpoint_interval=30`. Without it no database is open until `open_database`. |
+| `--allow-root <dir>` | see text | Where `open_database` may open a file database; repeatable. Without it: the `--path` database, or, with no `--path` either, the working directory, unless that is the home directory or above it (Claude Desktop starts servers in `/`). `memory://` is always allowed. |
 | `--read-only` | off | Refuse every statement that writes data, schema or engine settings. Reads and read-only transactions still work. |
 | `--max-rows <n>` | `1000` | The most rows one call returns. Longer results come back cut, with `truncated: true`. A call can ask for fewer with `max_rows`, never for more. `0` removes the limit. |
 | `--query-timeout <ms>` | `30000` | Stop any statement that runs longer, with the error `query cancelled`. `0` turns it off. Without the flag, a `query_timeout` in the DSN is used instead of the default. |
 | `--version` | | Print the server version and exit. |
 
-## Tools (14)
+## Tools (16)
 
 Every tool carries MCP annotations (`readOnlyHint`, `destructiveHint`), so a client can approve the read-only ones automatically.
+
+### Database
+
+| Tool | What it does |
+|------|--------------|
+| `open_database` | Closes the open database, if any, and opens `path`: a directory (made if missing), a DSN, or `memory://`. `read_only: true` opens it read-only; on a `--read-only` server every database opens read-only, a DSN with options is refused, and a missing database is not made. Refused while a transaction is open. When another process holds the database, the error names it, e.g. `held by stoolap-desktop (46437)`. |
+| `close_database` | Closes the database and releases its lock, so another program can open it. Refused while a transaction is open. With no database open, every other database tool returns `no database open, use open_database`. |
 
 ### SQL
 
@@ -107,7 +115,7 @@ Both leave out the `_sys_table_stats` and `_sys_column_stats` tables in which AN
 | `pragma` | Reads or changes an engine setting, reads a report, or runs a maintenance action (see below). |
 | `verify` | Reads every column volume of a file database, checks each block's checksum, and reports each segment as `ok`, `damaged`, `unreadable` or `failed`. It changes nothing. |
 | `list_functions` | Every built-in SQL function with its signature and semantics, by category. |
-| `version` | Engine and server versions, the read-only flag, row limit and query timeout in effect, and the isolation level of the open transaction (`null` when none is open). |
+| `version` | Engine and server versions, the open database (`path`, `read_only`, `opened_at`) or `null`, the read-only flag, row limit and query timeout in effect, and the isolation level of the open transaction (`null` when none is open). |
 
 `pragma` accepts these names:
 
@@ -135,6 +143,7 @@ The server sends [MCP instructions](https://modelcontextprotocol.io/specificatio
 - **Isolation.** `begin_transaction` always names its level, so a `SET isolation_level` run earlier cannot change what it opens.
 - **Limits.** The row limit keeps one call from returning millions of rows, and the query timeout keeps it from running forever. A cancelled statement changes nothing and the connection stays usable. The driver's row cursor still opens its result on the main thread ([stoolap-node#12](https://github.com/stoolap/stoolap-node/issues/12)), so the server reads the whole result off the main thread before cutting it; the timeout bounds that work.
 - **One call at a time.** Clients may send requests concurrently; the server runs them one after another, so statements of one transaction never interleave.
+- **Where databases open.** `open_database` opens a file database only under an allowed root (see `--allow-root`), checked on the real path after `..` and symlinks are resolved; for a new database, on its nearest existing parent. A symlink swapped in between that check and the open is not caught, so give roots no other user can write to. `read_only` can only narrow `--read-only`, never widen it.
 - **COPY ... FROM reads files on the host** with the server process's permissions, so an assistant can load any file the process can read. Run with `--read-only` when that is not acceptable.
 - **Names and values.** Table names are quoted, savepoint names must be plain identifiers, and pragma names and values are checked before they reach SQL.
 - When the client disconnects or the process gets SIGINT, SIGTERM or SIGHUP, an open transaction is rolled back and the database is closed cleanly.

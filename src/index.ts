@@ -15,12 +15,12 @@
 // limitations under the License.
 
 import { createRequire } from "node:module";
+import { homedir } from "node:os";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { parseArgs } from "./cli.js";
+import { resolveRoots } from "./roots.js";
 import { createServer } from "./server.js";
 import { Session } from "./session.js";
-
-const DEFAULT_QUERY_TIMEOUT_MS = 30000;
 
 const require = createRequire(import.meta.url);
 const { version } = require("../package.json") as { version: string };
@@ -33,14 +33,18 @@ if (parsed.kind === "exit") {
 }
 const opts = parsed.options;
 
-const session = await Session.open(opts.path, { readOnly: opts.readOnly, maxRows: opts.maxRows });
+let roots: string[];
+try {
+  roots = resolveRoots(opts.allowRoots, opts.path, process.cwd(), homedir());
+} catch (e) {
+  console.error(`error: --allow-root: ${e instanceof Error ? e.message : String(e)}`);
+  process.exit(2);
+}
 
-// A query_timeout in the DSN wins over the default, not over the flag.
-const timeout =
-  opts.queryTimeoutMs ?? (/[?&]query_timeout=/.test(opts.path) ? undefined : DEFAULT_QUERY_TIMEOUT_MS);
-if (timeout !== undefined) await session.exec(`PRAGMA query_timeout = ${timeout}`);
+const session = new Session({ readOnly: opts.readOnly, maxRows: opts.maxRows, queryTimeoutMs: opts.queryTimeoutMs });
+if (opts.path !== undefined) await session.open(opts.path, opts.readOnly);
 
-const server = createServer(session, version);
+const server = createServer(session, version, roots);
 
 let closing = false;
 function shutdown(): void {
@@ -61,5 +65,5 @@ server.server.onclose = shutdown;
 
 await server.connect(new StdioServerTransport());
 console.error(
-  `stoolap-mcp ${version}: connected (path=${opts.path}, readOnly=${opts.readOnly}, maxRows=${opts.maxRows}, queryTimeoutMs=${timeout ?? "dsn"})`,
+  `stoolap-mcp ${version}: connected (path=${opts.path ?? "none"}, roots=${roots.join(":") || "none"}, readOnly=${opts.readOnly}, maxRows=${opts.maxRows}, queryTimeoutMs=${opts.queryTimeoutMs ?? "default"})`,
 );

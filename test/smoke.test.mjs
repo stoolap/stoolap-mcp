@@ -3,19 +3,20 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
 const SERVER = join(dirname(fileURLToPath(import.meta.url)), "..", "build", "index.js");
 
-async function connect(extraArgs = []) {
+async function connect(extraArgs = ["--path", ":memory:"], cwd = undefined) {
   const client = new Client({ name: "smoke", version: "0" });
   const transport = new StdioClientTransport({
     command: process.execPath,
     args: [SERVER, ...extraArgs],
     stderr: "pipe",
+    cwd,
   });
   await client.connect(transport);
   return client;
@@ -41,12 +42,13 @@ after(async () => {
   await client.close();
 });
 
-test("initialize: server info, instructions, 14 tools, resources, prompt", async () => {
+test("initialize: server info, instructions, 16 tools, resources, prompt", async () => {
   assert.equal(client.getServerVersion().name, "stoolap");
   assert.match(client.getInstructions(), /engine 0\.5\.x/);
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map((t) => t.name).sort(), [
     "begin_transaction",
+    "close_database",
     "commit_transaction",
     "execute",
     "execute_batch",
@@ -54,6 +56,7 @@ test("initialize: server info, instructions, 14 tools, resources, prompt", async
     "get_schema",
     "list_functions",
     "list_tables",
+    "open_database",
     "pragma",
     "query",
     "rollback_transaction",
@@ -388,7 +391,7 @@ test("concurrent calls do not interleave inside a transaction", async () => {
 });
 
 test("read-only mode refuses writes and allows reads and read transactions", async () => {
-  const ro = await connect(["--read-only", "--max-rows", "2", "--query-timeout", "0"]);
+  const ro = await connect(["--path", ":memory:", "--read-only", "--max-rows", "2", "--query-timeout", "0"]);
   try {
     for (const [tool, args] of [
       ["execute", { sql: "CREATE TABLE t (id INTEGER PRIMARY KEY)" }],
@@ -456,6 +459,106 @@ test("a file database: query_timeout in the DSN, verify, data survives a restart
     assert.deepEqual(JSON.parse((await call(c, "query", { sql: "SELECT v FROM k ORDER BY id" })).text).rows, [["a"], ["b"]]);
     await c.close();
   } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("without --path: nothing open until open_database, roots, close and reopen", async () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "stoolap-mcp-")));
+  const c = await connect([], dir);
+  try {
+    let r = await call(c, "query", { sql: "SELECT 1" });
+    assert.ok(!r.ok);
+    assert.match(r.text, /no database open, use open_database/);
+    let v = JSON.parse((await call(c, "version")).text);
+    assert.equal(v.database, null);
+    assert.equal(v.engine, null);
+    assert.ok((await call(c, "list_functions")).ok);
+    const schema = await c.readResource({ uri: "stoolap://schema" });
+    assert.equal(schema.contents[0].text, "-- no database open\n");
+    r = await call(c, "close_database");
+    assert.ok(!r.ok);
+
+    // The working directory is the root.
+    const out = `${dir}-out`;
+    for (const path of [join(dir, "..", `${dir.split("/").pop()}-out`), `FILE://${out}`, `File://${out}`]) {
+      r = await call(c, "open_database", { path });
+      assert.ok(!r.ok, path);
+      assert.match(r.text, /outside the allowed directories/);
+    }
+    assert.ok(!existsSync(out));
+    r = await call(c, "open_database", { path: "ftp://x" });
+    assert.match(r.text, /unsupported scheme 'ftp'/);
+
+    r = await call(c, "open_database", { path: "./db" });
+    assert.ok(r.ok, r.text);
+    assert.equal(JSON.parse(r.text).database.path, "./db");
+    await call(c, "execute", { sql: "CREATE TABLE k (id INTEGER PRIMARY KEY)" });
+    await call(c, "execute", { sql: "INSERT INTO k VALUES (7)" });
+    v = JSON.parse((await call(c, "version")).text);
+    assert.equal(v.database.read_only, false);
+    assert.equal(v.query_timeout_ms, 30000);
+
+    await call(c, "begin_transaction");
+    r = await call(c, "open_database", { path: "memory://" });
+    assert.match(r.text, /a transaction is open/);
+    r = await call(c, "close_database");
+    assert.match(r.text, /a transaction is open/);
+    await call(c, "rollback_transaction");
+
+    // Another in-memory database replaces it, then the file one opens again.
+    r = await call(c, "open_database", { path: "memory://" });
+    assert.ok(r.ok, r.text);
+    assert.deepEqual(JSON.parse((await call(c, "list_tables")).text).tables, []);
+    r = await call(c, "close_database");
+    assert.ok(r.ok, r.text);
+    assert.match((await call(c, "query", { sql: "SELECT 1" })).text, /no database open/);
+
+    r = await call(c, "open_database", { path: join(dir, "db"), read_only: true });
+    assert.ok(r.ok, r.text);
+    assert.deepEqual(await rows(c, "SELECT id FROM k"), [[7]]);
+    r = await call(c, "execute", { sql: "INSERT INTO k VALUES (8)" });
+    assert.match(r.text, /read-only mode/);
+  } finally {
+    await c.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("--read-only: open_database only narrows, takes no DSN options, makes no database", async () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "stoolap-mcp-")));
+  const c = await connect(["--read-only", "--allow-root", dir]);
+  try {
+    let r = await call(c, "open_database", { path: join(dir, "db"), read_only: false });
+    assert.match(r.text, /read-only mode/);
+    r = await call(c, "open_database", { path: `${join(dir, "db")}?sync_mode=full` });
+    assert.match(r.text, /engine options/);
+    r = await call(c, "open_database", { path: join(dir, "db") });
+    assert.match(r.text, /does not make one/);
+    r = await call(c, "open_database", { path: "memory://" });
+    assert.ok(r.ok, r.text);
+    assert.equal(JSON.parse(r.text).database.read_only, true);
+  } finally {
+    await c.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a locked database names its holder; close_database releases the lock", async () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "stoolap-mcp-")));
+  const db = join(dir, "db");
+  const a = await connect(["--path", db]);
+  const b = await connect(["--allow-root", dir]);
+  try {
+    let r = await call(b, "open_database", { path: db });
+    assert.ok(!r.ok);
+    assert.match(r.text, /locked.*held by .*\(\d+\)/);
+    assert.ok((await call(a, "close_database")).ok);
+    r = await call(b, "open_database", { path: db });
+    assert.ok(r.ok, r.text);
+  } finally {
+    await a.close();
+    await b.close();
     rmSync(dir, { recursive: true, force: true });
   }
 });
