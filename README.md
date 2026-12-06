@@ -78,7 +78,7 @@ Parameters are an array for `$1, $2` or `?` placeholders, or an object for `:nam
 Two limits come from the Node.js driver, and the instructions tell the assistant about both:
 
 - INTEGER parameters travel as JavaScript numbers, which are exact only up to 2^53. A larger parameter is refused with a hint to pass it as a string, which the engine converts exactly. A result value of magnitude 2^53 or more comes back as a JSON string holding its exact digits.
-- TIMESTAMP values come back as ISO 8601 strings to the millisecond. `CAST(ts AS TEXT)` gives all nine digits.
+- TIMESTAMP values come back as ISO 8601 strings to the millisecond, except a time outside 1677-09-21 to 2262-04-11, which comes back as RFC 3339 text with all its digits. `CAST(ts AS TEXT)` gives all digits.
 
 ### Transactions
 
