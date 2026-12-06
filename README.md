@@ -151,7 +151,7 @@ The server sends [MCP instructions](https://modelcontextprotocol.io/specificatio
 
 ## Requirements
 
-- Node.js 20 or later.
+- Node.js 22 or later.
 - `@stoolap/node` 0.5, installed automatically, with prebuilt engine libraries for Linux (x64, arm64), macOS (x64, arm64) and Windows (x64). Its small N-API addon needs a C compiler at install time.
 
 ## Development
