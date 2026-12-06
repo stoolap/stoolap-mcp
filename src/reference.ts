@@ -18,6 +18,7 @@
 export const INSTRUCTIONS = `Stoolap is an embedded SQL database (engine 0.5.x). Use these tools to work with it.
 
 Tools:
+- "open_database" opens a database (a directory, a DSN, or memory://) and closes the open one; "close_database" releases it. With none open, the other database tools return "no database open". "version" shows which one is open.
 - "query" for SELECT, WITH ... SELECT, SHOW, DESCRIBE and EXPLAIN. Results come back as {columns, rows, row_count, truncated}; rows are cut at a row limit, so add LIMIT or aggregate instead of reading whole tables.
 - "execute" for INSERT, UPDATE, DELETE, COPY, CREATE, ALTER, DROP, TRUNCATE, ANALYZE, VACUUM and SET. RETURNING makes it return rows.
 - "execute_batch" runs one statement for many parameter sets. "explain" shows a plan.

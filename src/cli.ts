@@ -12,12 +12,17 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-export const USAGE = `Usage: stoolap-mcp [--path <database>] [--read-only] [--max-rows <n>] [--query-timeout <ms>]
+export const USAGE = `Usage: stoolap-mcp [--path <database>] [--allow-root <dir>]... [--read-only] [--max-rows <n>] [--query-timeout <ms>]
 
 Options:
-  --path <path>          Database path or DSN (default: :memory:). Engine options
-                         go in the query string: ./mydata?sync_mode=full
-  --read-only            Refuse every statement that writes data or schema
+  --path <path>          Database path or DSN to open at start (default: none;
+                         the assistant opens one with open_database). Engine
+                         options go in the query string: ./mydata?sync_mode=full
+  --allow-root <dir>     open_database opens only databases under this directory
+                         (repeatable). Default: the --path database, or without
+                         --path the working directory unless it is the home
+                         directory or above it. memory:// is always allowed.
+  --read-only           Refuse every statement that writes data or schema
   --max-rows <n>         Rows returned per call at most (default 1000, 0 = no limit)
   --query-timeout <ms>   Stop a statement after this long (default 30000, or the
                          DSN's query_timeout when it has one; 0 = none)
@@ -25,7 +30,8 @@ Options:
   -h, --help             Show this help and exit`;
 
 export interface Options {
-  path: string;
+  path?: string;
+  allowRoots: string[];
   readOnly: boolean;
   maxRows: number;
   // undefined: not given on the command line
@@ -41,13 +47,16 @@ function count(flag: string, v: string | undefined): number | string {
 }
 
 export function parseArgs(args: string[], version: string): Parsed {
-  const o: Options = { path: ":memory:", readOnly: false, maxRows: 1000 };
+  const o: Options = { allowRoots: [], readOnly: false, maxRows: 1000 };
   const fail = (msg: string): Parsed => ({ kind: "exit", code: 2, err: `error: ${msg}\n\n${USAGE}` });
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (a === "--path") {
       if (i + 1 >= args.length) return fail("--path requires a value");
       o.path = args[++i];
+    } else if (a === "--allow-root") {
+      if (i + 1 >= args.length) return fail("--allow-root requires a value");
+      o.allowRoots.push(args[++i]);
     } else if (a === "--read-only") {
       o.readOnly = true;
     } else if (a === "--max-rows" || a === "--query-timeout") {

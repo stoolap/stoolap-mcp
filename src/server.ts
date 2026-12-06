@@ -12,9 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { existsSync } from "node:fs";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { FUNCTION_SECTIONS, INSTRUCTIONS, SQL_REFERENCE } from "./reference.js";
+import { allowed, fileOf, isMemory } from "./roots.js";
 import type { Params, Session } from "./session.js";
 import { hasReturning, isBareId, isCreateTable, parse, quoteId, type Statement } from "./sql.js";
 
@@ -111,6 +113,7 @@ async function names(s: Session, sql: string): Promise<string[]> {
 }
 
 async function schemaText(s: Session, only?: string): Promise<string> {
+  if (!s.database) return "-- no database open\n";
   const allViews = await names(s, "SHOW VIEWS");
   const view = only ? allViews.find((v) => v.toLowerCase() === only.toLowerCase()) : undefined;
   const tables = only ? (view ? [] : [only]) : (await names(s, "SHOW TABLES")).filter((t) => !isSystemTable(t));
@@ -137,7 +140,7 @@ async function schemaText(s: Session, only?: string): Promise<string> {
   return out === "" ? "-- no tables or views\n" : out;
 }
 
-export function createServer(s: Session, version: string): McpServer {
+export function createServer(s: Session, version: string, roots: string[]): McpServer {
   const server = new McpServer({ name: "stoolap", version }, { instructions: INSTRUCTIONS });
 
   // Every handler runs through the session queue, one call at a time.
@@ -149,6 +152,48 @@ export function createServer(s: Session, version: string): McpServer {
         return failure(e);
       }
     });
+
+  // ---------------------------------------------------------------- database
+
+  const where = roots.length > 0 ? `under ${roots.join(", ")}` : "nowhere on disk (start the server with --allow-root)";
+  server.registerTool(
+    "open_database",
+    {
+      title: "Open a database",
+      description: `Open a database, closing the one open now (an in-memory database loses its data). path: a directory for a file database (made if missing), a DSN with engine options like ./mydata?sync_mode=full, or memory:// for a new in-memory database. File databases open only ${where}. read_only: true refuses every write.`,
+      inputSchema: {
+        path: z.string().describe("Database directory, DSN, or memory://"),
+        read_only: z.boolean().optional().describe("Open read-only (default: the server's mode)"),
+      },
+      annotations: ADDITIVE,
+    },
+    tool(async ({ path, read_only }: { path: string; read_only?: boolean }) => {
+      if (s.txActive) return err("a transaction is open. Commit or roll it back first.");
+      if (s.serverReadOnly && read_only === false) return err(`${READ_ONLY_ERR}; a database cannot open writable`);
+      const ro = read_only ?? s.serverReadOnly;
+      if (!allowed(path, roots)) return err(`'${path}' is outside the allowed directories: ${where}`);
+      if (ro && path.includes("?")) return err("engine options in the DSN change settings; a read-only open takes a bare path");
+      if (ro && !isMemory(path) && !existsSync(fileOf(path))) return err(`no database at '${path}'; a read-only open does not make one`);
+      await s.open(path, ro);
+      return json({ database: s.database });
+    }),
+  );
+
+  server.registerTool(
+    "close_database",
+    {
+      title: "Close the database",
+      description: "Close the open database and release its lock, so other programs can open it. An in-memory database loses its data.",
+      inputSchema: {},
+      annotations: ADDITIVE,
+    },
+    tool(async () => {
+      if (s.txActive) return err("a transaction is open. Commit or roll it back first.");
+      const db = s.database;
+      if (!(await s.close())) return err("no database is open.");
+      return json({ closed: db?.path });
+    }),
+  );
 
   // ---------------------------------------------------------------- SQL
 
@@ -433,19 +478,22 @@ export function createServer(s: Session, version: string): McpServer {
     "version",
     {
       title: "Versions",
-      description: "The engine version and build, this server's version and limits, and whether a transaction is open.",
+      description:
+        "The engine version and build, this server's version and limits, the open database (path, read_only, opened_at) or null, and whether a transaction is open.",
       inputSchema: {},
       annotations: { ...READ, idempotentHint: true },
     },
     tool(async () => {
-      const [engine] = await s.objects("SELECT VERSION() AS v");
-      const [timeout] = await s.objects("PRAGMA query_timeout");
+      const open = s.database !== null;
+      const [engine] = open ? await s.objects("SELECT VERSION() AS v") : [];
+      const [timeout] = open ? await s.objects("PRAGMA query_timeout") : [];
       return json({
-        engine: engine?.v,
+        engine: engine?.v ?? null,
         server: `stoolap-mcp ${version}`,
+        database: s.database,
         read_only: s.readOnly,
         max_rows: s.maxRows,
-        query_timeout_ms: timeout?.query_timeout,
+        query_timeout_ms: timeout?.query_timeout ?? null,
         transaction: s.txIsolation,
       });
     }),

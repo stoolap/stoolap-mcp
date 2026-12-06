@@ -20,10 +20,19 @@
         {
           "type": "named",
           "name": "--path",
-          "description": "Database path or DSN. Omit for an in-memory database.",
+          "description": "Database path or DSN to open at start. Omit to let the assistant open one with open_database.",
           "isRequired": false,
           "format": "filepath",
           "valueHint": "./mydata"
+        },
+        {
+          "type": "named",
+          "name": "--allow-root",
+          "description": "Directory under which open_database may open file databases; repeatable. Default: the --path database, or the working directory.",
+          "isRequired": false,
+          "isRepeated": true,
+          "format": "filepath",
+          "valueHint": "./data"
         },
         {
           "type": "named",
