@@ -57,7 +57,7 @@ function unsafeParam(p: unknown): string | null {
   const bad = values.find((v) => typeof v === "number" && Number.isInteger(v) && !Number.isSafeInteger(v));
   return bad === undefined
     ? null
-    : `parameter ${String(bad)} is beyond the exact integer range of JSON numbers; pass it as a string, e.g. "9007199254740993".`;
+    : `parameter ${String(bad)} is beyond the exact integer range of JSON numbers; pass it as a string, e.g. "9007199254740993", or "${String(bad)}" for a FLOAT.`;
 }
 
 const paramValue = z.union([z.string(), z.number(), z.boolean(), z.null()]);

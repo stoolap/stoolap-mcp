@@ -97,7 +97,8 @@ function scan(sql: string): { words: Word[]; error?: string } {
     if (IDENT.test(c)) {
       let j = i;
       while (j < sql.length && IDENT.test(sql[j])) j++;
-      words.push({ text: sql.slice(i, j).toUpperCase(), depth });
+      // ASCII only, as the engine matches keywords: "ſelect" is a name.
+      words.push({ text: sql.slice(i, j).replace(/[a-z]+/g, (m) => m.toUpperCase()), depth });
       i = j;
       continue;
     }
@@ -118,11 +119,14 @@ function kindOf(words: Word[]): StatementKind {
   const lead = words.filter((w) => w.text !== "(");
   const first = lead[0]?.text ?? "";
   if (first === "WITH") {
-    // The main statement is the first verb at the WITH's own depth after it.
+    // The main statement starts right after the ')' that closes the last
+    // CTE body: the first ')' at the WITH's own depth not followed by AS
+    // (a column list) or ',' (another CTE). A CTE's name may be any word,
+    // SHOW or VALUES too, so the verb is never looked for by name.
     const d = lead[0].depth;
-    const verb = lead.find((w, k) => k > 0 && w.depth === d && (READ.has(w.text) || DML.has(w.text) || w.text === "VALUES"));
-    if (!verb) return "other";
-    return DML.has(verb.text) ? "write" : READ.has(verb.text) ? "read" : "other";
+    const k = lead.findIndex((w, k) => k > 0 && lead[k - 1].text === ")" && lead[k - 1].depth === d && w.text !== "AS" && w.text !== ",");
+    const verb = lead[k]?.text ?? "";
+    return DML.has(verb) ? "write" : READ.has(verb) ? "read" : "other";
   }
   if (READ.has(first)) return "read";
   if (DML.has(first)) return "write";
