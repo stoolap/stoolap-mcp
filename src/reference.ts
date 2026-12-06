@@ -34,22 +34,23 @@ SQL essentials:
 - Unknown or ambiguous column names and table qualifiers are errors; name an aliased table by its alias.
 - Every query may stop with "query cancelled" when it runs past the server's time limit: narrow it, or add an index.
 - DDL inside a transaction: CREATE TABLE, with or without AS SELECT, rolls back with it; the server refuses the other DDL there because ALTER, CREATE INDEX and CREATE VIEW would persist after ROLLBACK and DROP TABLE would lose rows. TRUNCATE cannot run in a transaction; use DELETE.
-- Results are JSON: an INTEGER of magnitude 2^53 or more comes back as a string holding its exact digits; pass such values as string parameters, and use CAST($1 AS INTEGER) when doing arithmetic on one (arithmetic does not convert a TEXT value). TIMESTAMP values come back to the millisecond; CAST(ts AS TEXT) gives all nine digits.
+- Results are JSON: an INTEGER of magnitude 2^53 or more comes back as a string holding its exact digits; pass such values as string parameters, and use CAST($1 AS INTEGER) when doing arithmetic on one (a TEXT parameter in arithmetic gives NULL). TIMESTAMP values come back to the millisecond; CAST(ts AS TEXT) gives all nine digits.
 
-Not supported: stored procedures, triggers, user-defined functions, GRANT/REVOKE, full-text search, materialized views, MERGE, UPDATE ... FROM, composite foreign keys, GROUPS window frames, EXCLUDE, JSON_SET and other JSON modifiers, a statement that is only VALUES (...).
+Not supported: stored procedures, triggers, user-defined functions, GRANT/REVOKE, full-text search, materialized views, MERGE, UPDATE ... FROM, composite foreign keys, GROUPS window frames, EXCLUDE, a statement that is only VALUES (...).
 
 Read stoolap://sql-reference or attach the "sql-assistant" prompt for the full reference with the live schema.`;
 
 export const FUNCTION_SECTIONS: Record<string, string> = {
   aggregate: `## Aggregate Functions
 COUNT(*), COUNT(expr), COUNT(DISTINCT expr)
-SUM(expr) - INTEGER for INTEGER input (exact; "Integer overflow" error past the range), FLOAT for FLOAT input; NULL for no rows; count booleans with COUNT(*) FILTER (WHERE b) or SUM(CAST(b AS INTEGER))
+SUM(expr) - INTEGER for INTEGER input (exact; "Integer overflow" error past the range), FLOAT otherwise; NULL for no rows; booleans count as 1/0
 AVG(expr) - always FLOAT
 MIN(expr) / MAX(expr) - any type; NaN sorts above every number
-FIRST(expr) / LAST(expr) - first / last value in the group (order-dependent)
+FIRST(expr [ORDER BY ...]) / LAST(expr [ORDER BY ...]) - first / last value in that order, rows with equal keys ordered by the value; without ORDER BY, in the order rows are read
 MEDIAN(expr)
 STRING_AGG(expr [, separator] [ORDER BY ...]) - separator defaults to ','; GROUP_CONCAT is an alias
-ARRAY_AGG(expr) - JSON array; NULL for no rows
+ARRAY_AGG(expr [ORDER BY ...]) - JSON array; NULL for no rows
+In both, rows with equal ORDER BY keys are ordered by the value.
 STDDEV / STDDEV_SAMP, VARIANCE / VAR_SAMP - sample (N-1); STDDEV_POP, VAR_POP - population (N)
 
 Every aggregate takes DISTINCT and FILTER (WHERE cond) and works as a window function with OVER.
@@ -75,7 +76,8 @@ SPLIT_PART(s, delim, n) - 1-based; an empty delimiter returns the whole string
 POSITION(sub IN s), STRPOS(s, sub), INSTR(s, sub), LOCATE(sub, s) - 1-based, 0 if absent
 LPAD(s, len, fill), RPAD(s, len, fill)
 STARTS_WITH(s, p), ENDS_WITH(s, p), CONTAINS(s, sub) - BOOLEAN
-REPEAT, LPAD, RPAD and REPLACE refuse results over 10 MB.
+REGEXP_REPLACE(s, pattern, replacement [, flags]) - $1 or \${name} in the replacement inserts a group. Without flags it replaces every match; with flags, only the first unless they include 'g'; 'i' ignores case.
+REPEAT, LPAD, RPAD, REPLACE and REGEXP_REPLACE refuse results over 10 MB.
 
 Patterns: LIKE [ESCAPE 'c'] (case-sensitive), ILIKE, GLOB, REGEXP / RLIKE, each with NOT.`,
 
@@ -90,7 +92,7 @@ Arithmetic + - * / %; bitwise & | ^ ~ << >> (shift count 0-63). INTEGER overflow
   datetime: `## Date/Time Functions
 NOW() / CURRENT_TIMESTAMP (UTC), CURRENT_DATE, CURRENT_TIME
 DATE_TRUNC(unit, ts) - year, quarter, month, week, day, hour, minute, second
-TIME_TRUNC(duration, ts) - buckets such as '30s', '15m', '1h', '24h' (units s, m, h)
+TIME_TRUNC(duration, ts) - buckets such as '30s', '15m', '1h', '24h' (units ms, s, m, h), rounded down, also before 1970
 EXTRACT(field FROM ts) - YEAR, MONTH, DAY, HOUR, MINUTE, SECOND, MILLISECOND, MICROSECOND, DOW (0 = Sunday), ISODOW, DOY, WEEK, QUARTER, EPOCH
 YEAR(ts), MONTH(ts), DAY(ts), HOUR(ts), MINUTE(ts), SECOND(ts)
 DATE_ADD(ts, n [, unit]) / DATE_SUB - default unit day
@@ -98,14 +100,16 @@ DATEDIFF(end, start) / DATE_DIFF - whole days, end minus start
 TO_CHAR(ts, format) - YYYY, YY, MM, MON, MONTH, DD, DY, DAY, HH24, HH, HH12, MI, SS
 
 INTERVAL: ts + INTERVAL '7 days', n * INTERVAL '1 hour', -INTERVAL '1 day'. Month and year steps follow the calendar (Jan 31 + 1 month = Feb 28). One unit per literal: '1 month 1 day' is an error.
-Literals: TIMESTAMP '2026-01-01 12:00:00', DATE '2026-01-01', TIME '12:00:00'. Timestamps are UTC, stored to the nanosecond from 1680-01-01 to 2254-01-01; results show milliseconds, CAST(ts AS TEXT) shows all digits.`,
+Literals: TIMESTAMP '2026-01-01 12:00:00', DATE '2026-01-01', TIME '12:00:00'. Timestamps are UTC, in years 0000 to 9999; going past them is an error. A table stores nanoseconds from 1680-01-01 to 2254-01-01 and microseconds outside, where finer digits are an error. Results show milliseconds, but a time outside 1677-09-21 to 2262-04-11 comes back as RFC 3339 text with all its digits; CAST(ts AS TEXT) shows all digits.`,
 
   json: `## JSON Functions
-JSON_EXTRACT(json, '$.path') - dot paths with [n] indexes
+JSON_EXTRACT(json, '$.path') - dot paths with [n] indexes, several in a row ('$.m[1][0]')
 JSON_ARRAY_LENGTH(json [, path]), JSON_TYPE / JSON_TYPEOF(json [, path]), JSON_VALID(text), JSON_KEYS(json)
 JSON_ARRAY(v, ...), JSON_OBJECT(k, v, ...)
+JSON_SET(json, path, value [, path, value ...]) - sets, adding a missing key; JSON_INSERT only adds, JSON_REPLACE only replaces, JSON_REMOVE(json, path, ...) deletes. A TEXT value is stored as a string; pass CAST(x AS JSON) for an object or array. A path into a missing parent changes nothing.
+JSON_EACH(json [, path]) in FROM - one row per array element or object member: key (index or name), value (JSON), type. It cannot read a column of another table in the same FROM; use it in a subquery for that.
 col -> 'key' returns JSON (chainable), col ->> 'key' returns TEXT, col -> 0 indexes an array.
-JSON compares only with = and <>. Not available: JSON_SET, JSON_INSERT, JSON_REPLACE, JSON_REMOVE, JSON_CONTAINS, indexes on JSON paths; rewrite the whole value with UPDATE.`,
+JSON compares only with = and <>. Not available: JSON_CONTAINS, indexes on JSON paths.`,
 
   hash: `## Hash Functions
 MD5, SHA1, SHA256, SHA384, SHA512 - hex digests; CRC32 - INTEGER`,
@@ -126,7 +130,7 @@ NULL: IS [NOT] NULL, IS [NOT] DISTINCT FROM (NULL-safe equality), IS [NOT] TRUE 
   vector: `## Vector Functions
 VEC_DISTANCE_L2(a, b), VEC_DISTANCE_COSINE(a, b) (0..2), VEC_DISTANCE_IP(a, b) (negative inner product)
 VEC_DIMS(v), VEC_NORM(v), VEC_TO_TEXT(v); a <=> b is L2 distance
-VECTOR(N) values are written as '[0.1, 0.2, 0.3]' and returned as JSON arrays. Mismatched dimensions are an error. VECTOR compares only with = and <>.
+VECTOR(N) values are written as '[0.1, 0.2, 0.3]' and returned as JSON arrays. Mismatched dimensions are an error, and so is a NaN or Infinity component in a VECTOR column. VECTOR compares only with = and <>.
 
 k-NN: SELECT id, VEC_DISTANCE_COSINE(emb, '[...]') AS d FROM t ORDER BY d LIMIT 10
 HNSW: CREATE INDEX i ON t(emb) USING HNSW WITH (metric = 'cosine', m = 32, ef_construction = 200, ef_search = 128). metric 'l2' (default), 'cosine' or 'ip' must match the query's distance function, or the query scans.
@@ -142,7 +146,7 @@ GENERATE_SERIES(start, stop [, step]) in FROM, up to 10,000,000 rows (more is an
 export const SQL_REFERENCE = `## Stoolap SQL Reference (engine 0.5.x)
 
 ### Types
-INTEGER (64-bit), FLOAT (64-bit), TEXT (UTF-8), BOOLEAN, TIMESTAMP (UTC, ns from 1680 to 2254), JSON, VECTOR(N) (f32).
+INTEGER (64-bit), FLOAT (64-bit), TEXT (UTF-8), BOOLEAN, TIMESTAMP (UTC, years 0000-9999; ns from 1680 to 2253, µs outside), JSON, VECTOR(N) (f32).
 No BLOB, ARRAY, ENUM, DATE-only or INTERVAL column types. A single-column PRIMARY KEY must be INTEGER.
 
 ### Statements
@@ -195,4 +199,4 @@ ANALYZE t collects optimizer statistics into the tables _sys_table_stats and _sy
 Recent rows live in a row store; checkpoints seal older rows into compressed column volumes. Single-column BTREE indexes on INTEGER, FLOAT, TIMESTAMP or TEXT, and HASH indexes on TEXT, also reach sealed rows; other indexes on sealed rows fall back to pruned scans. If a volume file is damaged or missing, statements on that table fail with an error naming it, and other tables keep working.
 
 ### Not supported
-Stored procedures, triggers, user-defined functions, GRANT/REVOKE, full-text search, materialized views, LISTEN/NOTIFY, MERGE, UPDATE ... FROM, composite foreign keys, GROUPS frames, EXCLUDE, JSON modifier functions, the :: cast, START TRANSACTION, a statement that is only VALUES (...) or TABLE t, compound interval literals.`;
+Stored procedures, triggers, user-defined functions, GRANT/REVOKE, full-text search, materialized views, LISTEN/NOTIFY, MERGE, UPDATE ... FROM, composite foreign keys, GROUPS frames, EXCLUDE, the :: cast, START TRANSACTION, a statement that is only VALUES (...) or TABLE t, compound interval literals.`;
