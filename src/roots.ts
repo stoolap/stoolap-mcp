@@ -18,15 +18,25 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 // Where open_database may open a database. Every check runs on real paths,
 // after .. and symlinks are resolved.
 
-export function isMemory(path: string): boolean {
-  return path === "" || path === ":memory:" || path.startsWith("memory://");
-}
+// What a path opens, read as the driver and engine read it: "", :memory: and
+// memory:// are in-memory (the driver); a string without :// is a file path
+// (the driver adds file://); otherwise the scheme is what comes before the
+// first ://, in any letter case (the engine). Any scheme but memory and file
+// is refused. A file path drops its ?options and resolves against the
+// working directory.
+export type Target = { kind: "memory" } | { kind: "file"; dir: string } | { kind: "bad"; scheme: string };
 
-// The directory a path or DSN names: file:// and the ?options dropped,
-// resolved against the working directory as the engine does.
-export function fileOf(path: string): string {
-  const bare = path.replace(/^file:\/\//, "").replace(/\?.*$/, "");
-  return resolve(bare);
+export function target(path: string): Target {
+  if (path === "" || path === ":memory:") return { kind: "memory" };
+  const idx = path.indexOf("://");
+  let rest = path;
+  if (idx >= 0) {
+    const scheme = path.slice(0, idx).toLowerCase();
+    if (scheme === "memory") return { kind: "memory" };
+    if (scheme !== "file") return { kind: "bad", scheme };
+    rest = path.slice(idx + 3);
+  }
+  return { kind: "file", dir: resolve(rest.replace(/\?.*$/, "")) };
 }
 
 // The real path of p, or for a path not made yet, the real path of its
@@ -56,14 +66,16 @@ function within(p: string, root: string): boolean {
 // "/home", "/Users"), where clients like Claude Desktop start servers.
 export function resolveRoots(allowRoots: string[], pathArg: string | undefined, cwd: string, home: string): string[] {
   const roots = allowRoots.map((r) => realpathSync(resolve(cwd, r)));
-  if (pathArg !== undefined && !isMemory(pathArg)) roots.push(realOf(fileOf(pathArg)));
+  const t = pathArg === undefined ? undefined : target(pathArg);
+  if (t?.kind === "file") roots.push(realOf(t.dir));
   if (allowRoots.length > 0 || pathArg !== undefined) return roots;
   const c = realOf(cwd);
   return within(realOf(home), c) ? [] : [c];
 }
 
 export function allowed(path: string, roots: string[]): boolean {
-  if (isMemory(path)) return true;
-  const p = realOf(fileOf(path));
+  const t = target(path);
+  if (t.kind !== "file") return t.kind === "memory";
+  const p = realOf(t.dir);
   return roots.some((r) => within(p, r));
 }

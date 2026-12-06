@@ -16,7 +16,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Database } from "@stoolap/node";
-import { fileOf, isMemory } from "./roots.js";
+import { target } from "./roots.js";
 
 export type Params = unknown[] | Record<string, unknown>;
 export type Isolation = "read_committed" | "snapshot";
@@ -41,9 +41,11 @@ export const NO_DB_ERR = "no database open, use open_database";
 
 // The process holding a database's lock, from the PID in its db.lock.
 function lockHolder(path: string): string | null {
+  const t = target(path);
+  if (t.kind !== "file") return null;
   let pid: string;
   try {
-    pid = readFileSync(join(fileOf(path), "db.lock"), "utf8").trim();
+    pid = readFileSync(join(t.dir, "db.lock"), "utf8").trim();
   } catch {
     return null;
   }
@@ -108,14 +110,16 @@ export class Session {
   // Closes the open database first. A query_timeout in the DSN wins over the
   // default, not over --query-timeout.
   async open(path: string, readOnly: boolean): Promise<void> {
+    const closed = this.current?.path;
     await this.close();
     let db: Database;
     try {
       db = await Database.open(path);
     } catch (e) {
-      const holder = !isMemory(path) && /locked/i.test(String(e)) ? lockHolder(path) : null;
-      if (holder) throw new Error(`${e instanceof Error ? e.message : String(e)}: held by ${holder}`);
-      throw e;
+      const msg = e instanceof Error ? e.message : String(e);
+      const holder = /locked/i.test(msg) ? lockHolder(path) : null;
+      const prev = closed ? ` (${closed} was closed first; nothing is open now)` : "";
+      throw new Error(`${msg}${holder ? `: held by ${holder}` : ""}${prev}`);
     }
     const timeout =
       this.queryTimeoutMs ?? (/[?&]query_timeout=/.test(path) ? undefined : DEFAULT_QUERY_TIMEOUT_MS);

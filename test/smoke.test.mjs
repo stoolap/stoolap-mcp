@@ -3,7 +3,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
@@ -468,9 +468,15 @@ test("without --path: nothing open until open_database, roots, close and reopen"
     assert.ok(!r.ok);
 
     // The working directory is the root.
-    r = await call(c, "open_database", { path: join(dir, "..", "elsewhere") });
-    assert.ok(!r.ok);
-    assert.match(r.text, /outside the allowed directories/);
+    const out = `${dir}-out`;
+    for (const path of [join(dir, "..", `${dir.split("/").pop()}-out`), `FILE://${out}`, `File://${out}`]) {
+      r = await call(c, "open_database", { path });
+      assert.ok(!r.ok, path);
+      assert.match(r.text, /outside the allowed directories/);
+    }
+    assert.ok(!existsSync(out));
+    r = await call(c, "open_database", { path: "ftp://x" });
+    assert.match(r.text, /unsupported scheme 'ftp'/);
 
     r = await call(c, "open_database", { path: "./db" });
     assert.ok(r.ok, r.text);

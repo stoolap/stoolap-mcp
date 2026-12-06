@@ -16,7 +16,7 @@ import { existsSync } from "node:fs";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { FUNCTION_SECTIONS, INSTRUCTIONS, SQL_REFERENCE } from "./reference.js";
-import { allowed, fileOf, isMemory } from "./roots.js";
+import { allowed, target } from "./roots.js";
 import type { Params, Session } from "./session.js";
 import { hasReturning, isBareId, isCreateTable, parse, quoteId, type Statement } from "./sql.js";
 
@@ -165,15 +165,17 @@ export function createServer(s: Session, version: string, roots: string[]): McpS
         path: z.string().describe("Database directory, DSN, or memory://"),
         read_only: z.boolean().optional().describe("Open read-only (default: the server's mode)"),
       },
-      annotations: ADDITIVE,
+      annotations: WRITE,
     },
     tool(async ({ path, read_only }: { path: string; read_only?: boolean }) => {
       if (s.txActive) return err("a transaction is open. Commit or roll it back first.");
       if (s.serverReadOnly && read_only === false) return err(`${READ_ONLY_ERR}; a database cannot open writable`);
       const ro = read_only ?? s.serverReadOnly;
+      const t = target(path);
+      if (t.kind === "bad") return err(`unsupported scheme '${t.scheme}'; give a path, file://path or memory://`);
       if (!allowed(path, roots)) return err(`'${path}' is outside the allowed directories: ${where}`);
       if (ro && path.includes("?")) return err("engine options in the DSN change settings; a read-only open takes a bare path");
-      if (ro && !isMemory(path) && !existsSync(fileOf(path))) return err(`no database at '${path}'; a read-only open does not make one`);
+      if (ro && t.kind === "file" && !existsSync(t.dir)) return err(`no database at '${path}'; a read-only open does not make one`);
       await s.open(path, ro);
       return json({ database: s.database });
     }),
@@ -185,7 +187,7 @@ export function createServer(s: Session, version: string, roots: string[]): McpS
       title: "Close the database",
       description: "Close the open database and release its lock, so other programs can open it. An in-memory database loses its data.",
       inputSchema: {},
-      annotations: ADDITIVE,
+      annotations: WRITE,
     },
     tool(async () => {
       if (s.txActive) return err("a transaction is open. Commit or roll it back first.");

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { isCreateTable, parse } from "../build/sql.js";
 import { parseArgs } from "../build/cli.js";
-import { allowed, resolveRoots } from "../build/roots.js";
+import { allowed, resolveRoots, target } from "../build/roots.js";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -125,6 +125,15 @@ test("open_database roots: real paths, no escape by .. or symlink", () => {
     assert.ok(!allowed(join(root, "link", "db"), roots));
     assert.ok(!allowed(`${root}x`, roots));
     assert.ok(!allowed(join(top, "outside"), []));
+    // The engine reads the scheme in any letter case.
+    assert.ok(allowed(`FILE://${join(root, "a")}`, roots));
+    assert.ok(!allowed(`FILE://${join(top, "outside")}`, roots));
+    assert.ok(!allowed(`File://${join(top, "outside")}`, roots));
+    assert.ok(allowed("MEMORY://", []));
+    assert.ok(!allowed(`http://${join(root, "a")}`, roots));
+    assert.deepEqual(target("Memory://x"), { kind: "memory" });
+    assert.deepEqual(target("ftp://x"), { kind: "bad", scheme: "ftp" });
+    assert.deepEqual(target(`File://${root}?sync_mode=full`), { kind: "file", dir: root });
 
     // --path counts as a root; without --allow-root and --path, the working
     // directory does, unless it is the home directory or holds it.
