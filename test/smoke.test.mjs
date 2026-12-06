@@ -216,6 +216,14 @@ test("large integers: string parameters in, exact strings out", async () => {
   assert.ok(r.ok, r.text);
   assert.deepEqual(await rows(client, "SELECT v, id FROM big"), [["9007199254740993", 1]]);
   await call(client, "execute", { sql: "DROP TABLE big" });
+  r = await call(client, "query", { sql: "SELECT $1", params: [1e20] });
+  assert.ok(!r.ok);
+  assert.match(r.text, /"100000000000000000000" for a FLOAT/);
+  await call(client, "execute", { sql: "CREATE TABLE fl (id INTEGER PRIMARY KEY, f FLOAT)" });
+  r = await call(client, "execute", { sql: "INSERT INTO fl VALUES (1, $1)", params: ["100000000000000000000"] });
+  assert.ok(r.ok, r.text);
+  assert.deepEqual(await rows(client, "SELECT f FROM fl"), [[1e20]]);
+  await call(client, "execute", { sql: "DROP TABLE fl" });
 });
 
 test("transactions: query and execute join it; rollback, savepoints, commit", async () => {
