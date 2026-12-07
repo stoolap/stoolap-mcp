@@ -152,7 +152,7 @@ INTEGER (64-bit), FLOAT (64-bit), TEXT (UTF-8), BOOLEAN, TIMESTAMP (UTC, years 0
 No BLOB, ARRAY, ENUM, DATE-only or INTERVAL column types. A single-column PRIMARY KEY must be INTEGER.
 
 ### Statements
-- SELECT [DISTINCT [ON (exprs)]] ... FROM t [AS a] [AS OF TIMESTAMP '...' | AS OF TRANSACTION n] [JOIN ...] [WHERE] [GROUP BY ... | ROLLUP | CUBE | GROUPING SETS] [HAVING] [WINDOW w AS (...), ...] [ORDER BY ... [NULLS FIRST|LAST]] [LIMIT n [OFFSET m]]
+- SELECT [DISTINCT [ON (exprs)]] ... FROM t [AS OF TIMESTAMP '...' | AS OF TRANSACTION n] [AS a] [JOIN ...] [WHERE] [GROUP BY ... | ROLLUP | CUBE | GROUPING SETS] [HAVING] [WINDOW w AS (...), ...] [ORDER BY ... [NULLS FIRST|LAST]] [LIMIT n [OFFSET m]]
 - Set operations UNION [ALL], INTERSECT [ALL], EXCEPT [ALL]; INTERSECT binds tighter. ORDER BY / LIMIT apply to the whole result.
 - Rows of a table tied on every ORDER BY key come in row id order (the INTEGER PRIMARY KEY, or insertion order without one), ASC or DESC, with or without LIMIT.
 - INSERT INTO t [(cols)] VALUES (...), ... | SELECT ... [ON CONFLICT [(cols)] DO UPDATE SET c = EXCLUDED.c [WHERE ...] | DO NOTHING] [RETURNING ...]
@@ -182,7 +182,7 @@ No BLOB, ARRAY, ENUM, DATE-only or INTERVAL column types. A single-column PRIMAR
 - Inside a transaction CREATE TABLE, with or without AS SELECT, rolls back; ALTER TABLE, CREATE INDEX and CREATE VIEW would persist and DROP TABLE would lose rows, so the server refuses them. TRUNCATE, COPY and VACUUM are refused by the engine; use DELETE to empty a table there.
 
 ### Temporal queries
-SELECT ... FROM t AS OF TIMESTAMP '...' | AS OF TRANSACTION n, also in joins and subqueries. All AS OF clauses resolve against the statement's start. Points older than the history kept (VACUUM, TRUNCATE, sealing and compaction cut it) give an error.
+SELECT ... FROM t AS OF TIMESTAMP '...' | AS OF TRANSACTION n, also in joins and subqueries. An alias follows AS OF: FROM t AS OF TIMESTAMP '...' AS a. All AS OF clauses resolve against the statement's start. Points older than the history kept (VACUUM, TRUNCATE, sealing and compaction cut it) give an error.
 
 ### Errors instead of guesses
 Unknown or ambiguous columns and qualifiers, a double-quoted name no column carries, one table or alias named twice in FROM, a missing or extra positional parameter, $n and ? in one statement, a fractional LIMIT, a FLOAT or TEXT condition, arithmetic or a number aggregate over TEXT or BOOLEAN, a CAST the value cannot be read as, an unknown PRAGMA or SET name, and INTEGER or FLOAT overflow are errors. A :name the object does not give binds NULL. A runtime error fails the whole statement wherever it occurs.
