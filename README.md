@@ -148,6 +148,12 @@ The server sends [MCP instructions](https://modelcontextprotocol.io/specificatio
 - **Names and values.** Table names are quoted, savepoint names must be plain identifiers, and pragma names and values are checked before they reach SQL.
 - When the client disconnects or the process gets SIGINT, SIGTERM or SIGHUP, an open transaction is rolled back and the database is closed cleanly.
 
+## Upgrading to 0.5.2
+
+- Engine 0.5.2 moves a database's files to a new layout at its first open, and 0.5.1 or earlier cannot open it afterwards (`unsupported manifest version 9`). Copy the database directory first if you may need to go back, and do not run the `--reset-volumes --restore` that 0.5.1's error suggests on it: that removes its data.
+- A database that 0.5.1 wrote with a TIMESTAMP holding digits below a microsecond outside 1680 to 2254 does not open in 0.5.2; the error names the table, column and row. Round that time to the microsecond with 0.5.1, then upgrade.
+- Several statements that gave NULL or ignored a value now fail: arithmetic or SUM/AVG over TEXT or BOOLEAN, a CAST the value cannot be read as, a double-quoted word no column carries, an extra positional parameter, an unknown PRAGMA or SET name, one table named twice in FROM. The engine's [release notes](https://github.com/stoolap/stoolap/releases/tag/v0.5.2) list every change.
+
 ## Upgrading from 0.4
 
 - The 30 tools became 14. `transaction_query`, `transaction_execute` and `transaction_execute_batch` are gone: `query`, `execute` and `execute_batch` run inside the open transaction. `create_table`, `create_index`, `create_view`, `alter_table`, `drop`, `analyze_table` and `vacuum` are statements for `execute`. `list_views` is part of `list_tables`; `describe_table`, `show_create_table`, `show_create_view` and `show_indexes` are covered by `get_schema` and by `query` with SHOW and DESCRIBE. `savepoint`, `rollback_to_savepoint` and `release_savepoint` are one `savepoint` tool with an `action`.

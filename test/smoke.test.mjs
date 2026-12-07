@@ -380,6 +380,27 @@ test("list_functions", async () => {
   assert.match(r.text, /## Vector Functions/);
 });
 
+test("JSON_EACH: the reference quotes the reserved column key, and that query runs", async () => {
+  const r = await call(client, "list_functions", { category: "json" });
+  const sql = r.text.match(/SELECT "key", value FROM JSON_EACH\(j\)/)?.[0];
+  assert.ok(sql, r.text);
+  const j = `'{"a":1,"b":[2]}'`;
+  assert.deepEqual(await rows(client, sql.replace("(j)", `(${j})`)), [["a", "1"], ["b", "[2]"]]);
+  const bare = await call(client, "query", { sql: `SELECT key, value FROM JSON_EACH(${j})` });
+  assert.ok(!bare.ok);
+  assert.match(bare.text, /'KEY' cannot be used here/);
+});
+
+test("AS OF: the reference puts the alias after it, and that order runs", async () => {
+  const ref = (await client.readResource({ uri: "stoolap://sql-reference" })).contents[0].text;
+  assert.match(ref, /FROM t \[AS OF TIMESTAMP '\.\.\.' \| AS OF TRANSACTION n\] \[AS a\]/);
+  await call(client, "execute", { sql: "CREATE TABLE asof_t (id INTEGER PRIMARY KEY)" });
+  await call(client, "execute", { sql: "INSERT INTO asof_t VALUES (1)" });
+  assert.deepEqual(await rows(client, "SELECT a.id FROM asof_t AS OF TIMESTAMP '2999-01-01' AS a"), [[1]]);
+  const before = await call(client, "query", { sql: "SELECT a.id FROM asof_t AS a AS OF TIMESTAMP '2999-01-01'" });
+  assert.ok(!before.ok);
+});
+
 test("concurrent calls do not interleave inside a transaction", async () => {
   await call(client, "begin_transaction");
   const inserts = Array.from({ length: 20 }, (_, i) =>

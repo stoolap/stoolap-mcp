@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Reference texts for engine 0.5.1. Every behaviour stated here was run
+// Reference texts for engine 0.5.2. Every behaviour stated here was run
 // against the engine; keep it that way when editing.
 
 export const INSTRUCTIONS = `Stoolap is an embedded SQL database (engine 0.5.x). Use these tools to work with it.
@@ -109,7 +109,7 @@ JSON_EXTRACT(json, '$.path') - dot paths with [n] indexes, several in a row ('$.
 JSON_ARRAY_LENGTH(json [, path]), JSON_TYPE / JSON_TYPEOF(json [, path]), JSON_VALID(text), JSON_KEYS(json)
 JSON_ARRAY(v, ...), JSON_OBJECT(k, v, ...)
 JSON_SET(json, path, value [, path, value ...]) - sets, adding a missing key; JSON_INSERT only adds, JSON_REPLACE only replaces, JSON_REMOVE(json, path, ...) deletes. A TEXT value is stored as a string; pass CAST(x AS JSON) for an object or array. A path into a missing parent changes nothing.
-JSON_EACH(json [, path]) in FROM - one row per array element or object member: key (index or name), value (JSON), type. It cannot read a column of another table in the same FROM; use it in a subquery for that.
+JSON_EACH(json [, path]) in FROM - one row per array element or object member: "key" (index or name), value (JSON), type. KEY is a reserved word, so write the column "key" or j.key: SELECT "key", value FROM JSON_EACH(j). It cannot read a column of another table in the same FROM; use it in a subquery for that.
 col -> 'key' returns JSON (chainable), col ->> 'key' returns TEXT, col -> 0 indexes an array.
 JSON compares only with = and <>. Not available: JSON_CONTAINS, indexes on JSON paths.`,
 
@@ -152,7 +152,7 @@ INTEGER (64-bit), FLOAT (64-bit), TEXT (UTF-8), BOOLEAN, TIMESTAMP (UTC, years 0
 No BLOB, ARRAY, ENUM, DATE-only or INTERVAL column types. A single-column PRIMARY KEY must be INTEGER.
 
 ### Statements
-- SELECT [DISTINCT [ON (exprs)]] ... FROM t [AS a] [AS OF TIMESTAMP '...' | AS OF TRANSACTION n] [JOIN ...] [WHERE] [GROUP BY ... | ROLLUP | CUBE | GROUPING SETS] [HAVING] [WINDOW w AS (...), ...] [ORDER BY ... [NULLS FIRST|LAST]] [LIMIT n [OFFSET m]]
+- SELECT [DISTINCT [ON (exprs)]] ... FROM t [AS OF TIMESTAMP '...' | AS OF TRANSACTION n] [AS a] [JOIN ...] [WHERE] [GROUP BY ... | ROLLUP | CUBE | GROUPING SETS] [HAVING] [WINDOW w AS (...), ...] [ORDER BY ... [NULLS FIRST|LAST]] [LIMIT n [OFFSET m]]
 - Set operations UNION [ALL], INTERSECT [ALL], EXCEPT [ALL]; INTERSECT binds tighter. ORDER BY / LIMIT apply to the whole result.
 - Rows of a table tied on every ORDER BY key come in row id order (the INTEGER PRIMARY KEY, or insertion order without one), ASC or DESC, with or without LIMIT.
 - INSERT INTO t [(cols)] VALUES (...), ... | SELECT ... [ON CONFLICT [(cols)] DO UPDATE SET c = EXCLUDED.c [WHERE ...] | DO NOTHING] [RETURNING ...]
@@ -182,7 +182,7 @@ No BLOB, ARRAY, ENUM, DATE-only or INTERVAL column types. A single-column PRIMAR
 - Inside a transaction CREATE TABLE, with or without AS SELECT, rolls back; ALTER TABLE, CREATE INDEX and CREATE VIEW would persist and DROP TABLE would lose rows, so the server refuses them. TRUNCATE, COPY and VACUUM are refused by the engine; use DELETE to empty a table there.
 
 ### Temporal queries
-SELECT ... FROM t AS OF TIMESTAMP '...' | AS OF TRANSACTION n, also in joins and subqueries. All AS OF clauses resolve against the statement's start. Points older than the history kept (VACUUM, TRUNCATE, sealing and compaction cut it) give an error.
+SELECT ... FROM t AS OF TIMESTAMP '...' | AS OF TRANSACTION n, also in joins and subqueries. An alias follows AS OF: FROM t AS OF TIMESTAMP '...' AS a. All AS OF clauses resolve against the statement's start. Points older than the history kept (VACUUM, TRUNCATE, sealing and compaction cut it) give an error.
 
 ### Errors instead of guesses
 Unknown or ambiguous columns and qualifiers, a double-quoted name no column carries, one table or alias named twice in FROM, a missing or extra positional parameter, $n and ? in one statement, a fractional LIMIT, a FLOAT or TEXT condition, arithmetic or a number aggregate over TEXT or BOOLEAN, a CAST the value cannot be read as, an unknown PRAGMA or SET name, and INTEGER or FLOAT overflow are errors. A :name the object does not give binds NULL. A runtime error fails the whole statement wherever it occurs.
