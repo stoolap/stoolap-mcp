@@ -380,6 +380,19 @@ test("list_functions", async () => {
   assert.match(r.text, /## Vector Functions/);
 });
 
+test("JSON_EACH: the reference quotes the reserved column key, and that query runs", async (t) => {
+  const r = await call(client, "list_functions", { category: "json" });
+  const sql = r.text.match(/SELECT "key", value FROM JSON_EACH\(j\)/)?.[0];
+  assert.ok(sql, r.text);
+  const engine = JSON.parse((await call(client, "version")).text).engine;
+  if (/^stoolap 0\.5\.[01] /.test(engine)) return t.skip(`JSON_EACH needs engine 0.5.2, have ${engine}`);
+  const j = `'{"a":1,"b":[2]}'`;
+  assert.deepEqual(await rows(client, sql.replace("(j)", `(${j})`)), [["a", "1"], ["b", "[2]"]]);
+  const bare = await call(client, "query", { sql: `SELECT key, value FROM JSON_EACH(${j})` });
+  assert.ok(!bare.ok);
+  assert.match(bare.text, /'KEY' cannot be used here/);
+});
+
 test("concurrent calls do not interleave inside a transaction", async () => {
   await call(client, "begin_transaction");
   const inserts = Array.from({ length: 20 }, (_, i) =>

@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Reference texts for engine 0.5.1. Every behaviour stated here was run
+// Reference texts for engine 0.5.2. Every behaviour stated here was run
 // against the engine; keep it that way when editing.
 
 export const INSTRUCTIONS = `Stoolap is an embedded SQL database (engine 0.5.x). Use these tools to work with it.
@@ -109,7 +109,7 @@ JSON_EXTRACT(json, '$.path') - dot paths with [n] indexes, several in a row ('$.
 JSON_ARRAY_LENGTH(json [, path]), JSON_TYPE / JSON_TYPEOF(json [, path]), JSON_VALID(text), JSON_KEYS(json)
 JSON_ARRAY(v, ...), JSON_OBJECT(k, v, ...)
 JSON_SET(json, path, value [, path, value ...]) - sets, adding a missing key; JSON_INSERT only adds, JSON_REPLACE only replaces, JSON_REMOVE(json, path, ...) deletes. A TEXT value is stored as a string; pass CAST(x AS JSON) for an object or array. A path into a missing parent changes nothing.
-JSON_EACH(json [, path]) in FROM - one row per array element or object member: key (index or name), value (JSON), type. It cannot read a column of another table in the same FROM; use it in a subquery for that.
+JSON_EACH(json [, path]) in FROM - one row per array element or object member: "key" (index or name), value (JSON), type. KEY is a reserved word, so write the column "key" or j.key: SELECT "key", value FROM JSON_EACH(j). It cannot read a column of another table in the same FROM; use it in a subquery for that.
 col -> 'key' returns JSON (chainable), col ->> 'key' returns TEXT, col -> 0 indexes an array.
 JSON compares only with = and <>. Not available: JSON_CONTAINS, indexes on JSON paths.`,
 
